@@ -105,11 +105,11 @@ if alarm:
   rule checkPast (ph == CheckPast);
     let x <- d.regs.access(RegReq {{ addr: 8'h40, write: False,
                                      wdata: 0, wstrb: 4'hF }});
-    if (x.rdata[0] == 1) ph <= Done;
+    if (x.rdata[0] == 1) ph <= IdArch;
     else if (s > 200) begin
       $display("FAIL an alarm set in the past never fired");
       bad <= True;
-      ph <= Done;
+      ph <= IdArch;
     end
     else s <= s + 1;
   endrule
@@ -158,7 +158,7 @@ else:
       $display("FAIL alarms are off but the interrupt line went high");
       bad <= True;
     end
-    ph <= Done;
+    ph <= IdArch;
   endrule
 '''
     verdict = "the prescaler counts and the alarm gate really gates"
@@ -171,7 +171,10 @@ import Rtc::*;
 // 由 htest/mkrtctb.py 生成，勿手改。这一点：alarms={alarms} alarm={alarm}
 
 typedef enum {{ Setup, Early, Late, Settle, Clear, CheckClear,
-               SetPast, CheckPast, Done }}
+               SetPast, CheckPast,
+               IdArch, IdCap, IdVer,
+               IrqPrep, IrqSet, IrqSetChk, IrqClr, IrqClrChk,
+               Done }}
   Phase deriving (Bits, Eq);
 
 (* synthesize *)
@@ -204,6 +207,68 @@ module mkRtc{label}Tb(Empty);
   endaction;
 
 {body}
+  rule idArch (ph == IdArch);
+    let x <- d.regs.access(RegReq {{ addr: 8'hF4, write: False, wdata: 0, wstrb: 4'hF }});
+    if (x.rdata != 32'h0600_000A) begin
+      $display("FAIL arch_id=%08h, want 0600000A", x.rdata);
+      bad <= True;
+    end
+    ph <= IdCap;
+  endrule
+
+  rule idCap (ph == IdCap);
+    let x <- d.regs.access(RegReq {{ addr: 8'hF8, write: False, wdata: 0, wstrb: 4'hF }});
+    Bit#(8) a8 = fromInteger({alarms});
+    Bit#(32) wantCap = {{ a8, 23'h0, 1'b{"1" if alarm else "0"} }};
+    if (x.rdata != wantCap) begin
+      $display("FAIL cap=%08h, want %08h", x.rdata, wantCap);
+      bad <= True;
+    end
+    ph <= IdVer;
+  endrule
+
+  rule idVer (ph == IdVer);
+    let x <- d.regs.access(RegReq {{ addr: 8'hFC, write: False, wdata: 0, wstrb: 4'hF }});
+    if (x.rdata != 32'h0001_0000) begin
+      $display("FAIL version=%08h, want 00010000", x.rdata);
+      bad <= True;
+    end
+    ph <= IrqPrep;
+    s  <= 0;
+  endrule
+
+  rule irqPrep (ph == IrqPrep);
+    if (s == 0) wr(8'h40, 32'h0000000F);
+    if (s > 2) begin ph <= IrqSet; s <= 0; end
+    else s <= s + 1;
+  endrule
+
+  rule irqSet (ph == IrqSet);
+    wr(8'h44, 32'h1);
+    ph <= IrqSetChk;
+  endrule
+
+  rule irqSetChk (ph == IrqSetChk);
+    if (!d.irq) begin
+      $display("FAIL irq_set did not assert irq");
+      bad <= True;
+    end
+    ph <= IrqClr;
+  endrule
+
+  rule irqClr (ph == IrqClr);
+    wr(8'h48, 32'h1);
+    ph <= IrqClrChk;
+  endrule
+
+  rule irqClrChk (ph == IrqClrChk);
+    if (d.irq) begin
+      $display("FAIL irq_clr did not deassert irq");
+      bad <= True;
+    end
+    ph <= Done;
+  endrule
+
   rule fin (ph == Done);
     if (bad) $display("FAILED");
     else $display("PASS rtc: {verdict}");

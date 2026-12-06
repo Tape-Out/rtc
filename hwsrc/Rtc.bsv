@@ -53,6 +53,22 @@ module mkRtc#(RtcCfg cfg)(RtcIfc#(aw, dw, alarms))
   Reg#(Bool)                            wrPend <- mkReg(False);
   Reg#(Bit#(TLog#(TAdd#(alarms, 1))))   wrIdx  <- mkReg(0);
 
+  Reg#(Bool)  swIrq   <- mkReg(False);
+  Wire#(Bool) irqSetW <- mkDWire(False);
+  Wire#(Bool) irqClrW <- mkDWire(False);
+
+  rule track_sw_irq;
+    if (irqClrW) swIrq <= False;
+    else if (irqSetW) swIrq <= True;
+  endrule
+
+  Bit#(8) a8 = fromInteger(valueOf(alarms));
+  rule drive_id;
+    r.arch_id_in(32'h0600_000A);
+    r.cap_in({ a8, 23'h0, pack(cfg.alarm) });
+    r.version_in(32'h0001_0000);
+  endrule
+
   rule mark;
     wrPend <= r.alarm_wr;
     wrIdx  <= r.alarm_wr_i;
@@ -73,8 +89,18 @@ module mkRtc#(RtcCfg cfg)(RtcIfc#(aw, dw, alarms))
     endrule
   end
 
-  interface regs = r.regs;
-  method Bool irq = cfg.alarm && r.ista != 0;
+  interface RegIf regs;
+    method ActionValue#(RegRsp#(dw)) access(RegReq#(aw, dw) req);
+      if (req.write && req.wstrb[0] == 1) begin
+        Bit#(8) a = truncate(req.addr);
+        if (a == 8'h44 && req.wdata[0] == 1) irqSetW <= True;
+        if (a == 8'h48 && req.wdata[0] == 1) irqClrW <= True;
+      end
+      let rsp <- r.regs.access(req);
+      return rsp;
+    endmethod
+  endinterface
+  method Bool irq = (cfg.alarm && r.ista != 0) || swIrq;
 endmodule
 
 endpackage

@@ -1,12 +1,12 @@
 name: rtc
 version: 0.1.0
-spec: '0.1'
+spec: '0.3'
 kind: ip
 lang: bsv
 identity:
   slug: rtc-tapeout-bsv
   display_name: Real-time clock
-  summary: Real-time clock with an alarm.
+  summary: Real-time clock with configurable alarms, software IRQ injection and ID registers.
   category: peripheral
   subcategories:
   - rtc
@@ -34,13 +34,10 @@ features:
   alarm:
     type: bool
     default: true
-    area:
-      points:
-        '1': 1435.28
-        '2': 2585.24
-        '3': 3963.4
-        '4': 5020.12
-      per: alarms
+test:
+  unused:
+  - irq_set_sw
+  - irq_clr_sw
 emit:
 - kind: bsv
   package: Rtc
@@ -53,56 +50,3 @@ emit:
 deps:
   hwcore: ^0.1
   amba: ^0.1
-area:
-  # 基线是「闹钟关掉」那一档，而闹钟关掉时 alarms 一个都不例化——
-  # 基线因此不随它走，四个格点分毫不差。alarms 的钱全在 alarm 那条特性曲线里。
-  base:
-    fixed: 1778.28
-  margin: 0.005
-  model: points-additive
-  error:
-    bound: 0.005
-    sign: over
-    note: parameter curves stored as measured points, features added on top, 
-      then lifted by 0.005 so that no untested combination predicts under; the 
-      worst came in -0.00 percent under before the lift
-  measured:
-  - at:
-      alarms: 1
-      alarm: false
-    um2: 1778.28
-  - at:
-      alarms: 2
-      alarm: false
-    um2: 1778.28
-  - at:
-      alarms: 3
-      alarm: false
-    um2: 1778.28
-  - at:
-      alarms: 4
-      alarm: false
-    um2: 1778.28
-  - at:
-      alarms: 1
-      alarm: true
-    um2: 3213.56
-  - at:
-      alarms: 2
-      alarm: true
-    um2: 4363.52
-  - at:
-      alarms: 3
-      alarm: true
-    um2: 5741.68
-  - at:
-      alarms: 4
-      alarm: true
-    um2: 6798.4
-  corner:
-    tool: ecc
-    pdk: ics55
-    freq_mhz: 100
-    measured: '2026-09-11'
-    toolchain: bsc 2026.01 · yosys 0.68+195 · ecc 0.1.0a11
-    gen_digest: sha256:3c0a77be81b6513f
